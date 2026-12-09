@@ -271,6 +271,15 @@
     }
     .clean-depth-tooltip::before { display: none !important; }
 
+    /* NOAA ENC SOUNDING NUMERALS (FEET) */
+    .sounding-label {
+      background: transparent !important; border: none !important; box-shadow: none !important;
+      color: #0a3a56 !important; font-size: 10px !important; font-weight: 700 !important;
+      font-family: ui-monospace, monospace !important; text-align: center !important;
+      line-height: 14px !important; pointer-events: none !important;
+      text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff, 0 0 3px #ffffff !important;
+    }
+
     /* SPOT LOGGING MODAL */
     #spot-modal {
       position: fixed; inset: 0; background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(8px);
@@ -387,7 +396,7 @@
   <details id="depth-info">
     <summary id="depth-status" role="status">Loading depth surveys…</summary>
     <p id="sheet-note" hidden></p>
-    <p id="depth-coverage">Coverage: Lake Michigan, Lake Erie, Lake St. Clair, Saginaw Bay and surveyed Michigan inland lakes. Worldwide bathymetry is unavailable from this source.</p>
+    <p id="depth-coverage">Coverage: NOAA ENC charts for the Great Lakes; Michigan surveys for Lake Michigan, Lake Erie, Lake St. Clair, Saginaw Bay and surveyed inland lakes.</p>
     <p>Bathymetry: Michigan GIS. Basemap: © OpenStreetMap contributors / OpenTopoMap / Esri. Seamarks: OpenSeaMap. Depth surveys may be incomplete or outdated.</p>
   </details>
   <!-- MAP WRAPPER -->
@@ -456,6 +465,14 @@
         <span>🗺️ Historical DNR Survey Sheets (where available)</span>
         <input type="checkbox" id="chk-survey-sheets" checked>
       </label>
+      <label class="checkbox-row">
+        <span>🟦 NOAA ENC Depth Shading (Great Lakes)</span>
+        <input type="checkbox" id="chk-depth-areas" checked>
+      </label>
+      <label class="checkbox-row">
+        <span>🔢 NOAA ENC Soundings in Feet (Great Lakes)</span>
+        <input type="checkbox" id="chk-soundings" checked>
+      </label>
 
       <button id="btn-apply-layers" class="btn-action-primary" style="margin-top:6px;">Close & Apply</button>
     </div>
@@ -486,6 +503,8 @@
     let osmLayer, topoLayer, satLayer, openSeaMapLayer;
     let contoursLayerGroup;
     let labelsLayerGroup;
+    let depthAreasLayerGroup;
+    let soundingsLayerGroup;
 
     // Track active contours for dynamic sliding labels
     // Each item: { depth: number, latlngs: Array<L.LatLng> }
@@ -611,9 +630,11 @@
       openSeaMapLayer = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { maxZoom: 18, opacity: 0.95 }).addTo(map);
 
       // Vector Contours & Labels Layer Groups
+      depthAreasLayerGroup = L.layerGroup().addTo(map);
       sheetLayerGroup = L.layerGroup().addTo(map);
       contoursLayerGroup = L.layerGroup().addTo(map);
       labelsLayerGroup = L.layerGroup().addTo(map);
+      soundingsLayerGroup = L.layerGroup().addTo(map);
 
       // Prominent Vessel Icon
       const vesselIcon = L.divIcon({
@@ -801,10 +822,12 @@
           seen.add(key); return true;
         });
         document.getElementById('telem-contours').innerText = `${features.length} Lines`;
+        const soundingsTotal = responses.reduce((a, d) => a + (d.soundings_total || 0), 0);
+        const soundingsNote = soundingsTotal ? ` ${soundingsTotal} chart soundings in this view (NOAA ENC, feet).` : '';
         const partial = responses.some(data => !data.complete);
         document.getElementById('depth-status').textContent = partial ?
           'Some depth sources failed. Available surveys shown; pan or reload to retry.' :
-          features.length ? `${features.length} surveyed contours loaded for this view.` :
+          features.length ? `${features.length} surveyed contours loaded for this view.${soundingsNote}` :
           'No surveyed depth contours available for this view.';
         document.getElementById('depth-coverage').textContent = responses[0].coverage;
         const focus = responses.map(data => data.focus_coverage).find(f =>
@@ -859,9 +882,39 @@
           }
         });
 
+        // NOAA ENC depth-area shading + soundings (Great Lakes, local data)
+        const depthAreas = responses.flatMap(data => data.depth_areas || []);
+        const soundingFeatures = responses.flatMap(data => data.soundings || []);
+        const newAreaGroup = L.layerGroup();
+        depthAreas.forEach(f => {
+          const d2 = Number(f.properties.DRVAL2_FT);
+          const fill = !Number.isFinite(d2) ? '#cdebfb' : d2 <= 6 ? '#4aa8de' : d2 <= 18 ? '#7cc2ea' : d2 <= 36 ? '#a9d8f4' : d2 <= 60 ? '#cdebfb' : '#e9f7fd';
+          newAreaGroup.addLayer(L.geoJSON(f, { style: { color: '#6fa8c9', weight: 0.5, opacity: 0.55, fillColor: fill, fillOpacity: 0.5 } }));
+        });
+        const newSoundingGroup = L.layerGroup();
+        if (soundingFeatures.length && map.getZoom() >= 12) {
+          const stride = Math.max(1, Math.ceil(soundingFeatures.length / 350));
+          soundingFeatures.forEach((f, i) => {
+            if (i % stride) return;
+            const d = Number(f.properties.DEPTH_FT);
+            if (!Number.isFinite(d)) return;
+            const [lon, lat] = f.geometry.coordinates;
+            const text = d >= 10 ? String(Math.round(d)) : d.toFixed(1);
+            newSoundingGroup.addLayer(L.marker([lat, lon], { interactive: false, icon: L.divIcon({ className: 'sounding-label', html: text, iconSize: [30, 14], iconAnchor: [15, 7] }) }));
+          });
+        }
+
         // ATOMIC SWAP: Clear old layers only after new features are ready (prevents lines disappearing)
         contoursLayerGroup.clearLayers();
         labelsLayerGroup.clearLayers();
+        if (depthAreasLayerGroup) {
+          depthAreasLayerGroup.clearLayers();
+          newAreaGroup.eachLayer(layer => { depthAreasLayerGroup.addLayer(layer); });
+        }
+        if (soundingsLayerGroup) {
+          soundingsLayerGroup.clearLayers();
+          newSoundingGroup.eachLayer(layer => { soundingsLayerGroup.addLayer(layer); });
+        }
 
         newLayerGroup.eachLayer(layer => {
           contoursLayerGroup.addLayer(layer);
@@ -874,6 +927,8 @@
         if (err.name === 'AbortError' || requestId !== contourRequest) return;
         contoursLayerGroup.clearLayers();
         labelsLayerGroup.clearLayers();
+        if (depthAreasLayerGroup) depthAreasLayerGroup.clearLayers();
+        if (soundingsLayerGroup) soundingsLayerGroup.clearLayers();
         activeContourLines = [];
         document.getElementById('telem-contours').textContent = 'Unavailable';
         document.getElementById('depth-status').textContent = 'Depth provider unavailable. Pan or reload to retry.';
@@ -967,6 +1022,18 @@
     document.getElementById('chk-seamarks').addEventListener('change', (e) => {
       if (e.target.checked) { if (!map.hasLayer(openSeaMapLayer)) map.addLayer(openSeaMapLayer); }
       else { if (map.hasLayer(openSeaMapLayer)) map.removeLayer(openSeaMapLayer); }
+    });
+
+    document.getElementById('chk-depth-areas').addEventListener('change', (e) => {
+      if (!depthAreasLayerGroup) return;
+      if (e.target.checked) { if (!map.hasLayer(depthAreasLayerGroup)) map.addLayer(depthAreasLayerGroup); }
+      else { if (map.hasLayer(depthAreasLayerGroup)) map.removeLayer(depthAreasLayerGroup); }
+    });
+
+    document.getElementById('chk-soundings').addEventListener('change', (e) => {
+      if (!soundingsLayerGroup) return;
+      if (e.target.checked) { if (!map.hasLayer(soundingsLayerGroup)) map.addLayer(soundingsLayerGroup); }
+      else { if (map.hasLayer(soundingsLayerGroup)) map.removeLayer(soundingsLayerGroup); }
     });
 
     document.getElementById('btn-recenter').addEventListener('click', () => {

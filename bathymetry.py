@@ -9,14 +9,19 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from water_boundaries import mask_features, inland_boundaries
 from shapely.geometry import Point
+try:
+    import enc_store
+except Exception:  # ENC is an enhancement; the state-GIS path must never break
+    enc_store = None
 
 ROOT = 'https://gisagocss.state.mi.us/arcgis/rest/services/OpenData'
 SOURCES = [(f'{ROOT}/elevation/MapServer/{i}', name) for i, name in enumerate(
     ['Lake Erie', 'Lake Michigan', 'Lake St. Clair', 'Saginaw Bay (Lake Huron)'])]
 SOURCES.append((f'{ROOT}/hydro/MapServer/4', 'Michigan inland lakes'))
-COVERAGE = ('Available surveys: Lake Michigan, Lake Erie, Lake St. Clair, Saginaw Bay '
-            'and surveyed Michigan inland lakes. Coverage has gaps; this source does not '
-            'provide worldwide bathymetry. No contours are invented for missing areas.')
+COVERAGE = ('Available surveys: NOAA ENC charts (surveyed chart data, stored locally) '
+            'for the Great Lakes where charted; Michigan state surveys for Lake Michigan, '
+            'Lake Erie, Lake St. Clair, Saginaw Bay and surveyed Michigan inland lakes. '
+            'Coverage has gaps; no contours or soundings are invented for missing areas.')
 _cache = {}
 _lock = threading.Lock()
 _inflight = {}
@@ -176,14 +181,36 @@ def _contours_compute(bbox):
             return [], {'name': name, 'url': url, 'count': 0, 'status': 'error', 'error': str(exc)}
     with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
         results = list(pool.map(load, SOURCES))
-    features = round_features([f for fs, _ in results for f in fs])
     sources = [status for _, status in results]
+    enc = _enc_view(bbox)
+    if enc is not None:
+        # Local NOAA ENC data replaces the live state-GIS Great Lakes layers
+        # (themselves derived from these surveys) wherever chart cells cover
+        # the view; the state inland-lakes layer still runs alongside.
+        great = {'Lake Erie', 'Lake Michigan', 'Lake St. Clair',
+                 'Saginaw Bay (Lake Huron)'}
+        kept = [f for fs, st in results if st['name'] not in great for f in fs]
+        features = round_features(kept + enc['contours'])
+        sources = [s for s in sources if s['name'] not in great]
+        sources.append(enc['source_status'])
+    else:
+        features = round_features([f for fs, _ in results for f in fs])
     complete = all(s['status'] == 'ok' for s in sources)
     result = {'type': 'FeatureCollection', 'bbox': bbox, 'count': len(features),
               'features': features, 'sources': sources, 'complete': complete,
               'coverage': COVERAGE, 'status': 'ok' if features else 'no_coverage'}
     if not complete:
         result['status'] = 'partial' if features else 'unavailable'
+    if enc is not None:
+        result['depth_areas'] = enc['depth_areas']
+        result['soundings'] = enc['soundings']
+        result['soundings_total'] = enc['soundings_total']
+        result['enc_cells'] = enc['cells']
+    else:
+        result['depth_areas'] = []
+        result['soundings'] = []
+        result['soundings_total'] = 0
+        result['enc_cells'] = []
     result['focus_coverage'] = focused_lake_coverage(bbox, features, complete)
     # Never cache a failed provider response as a successful empty viewport.
     if complete and (result['focus_coverage'] or {}).get('status') != 'unknown':
@@ -192,6 +219,49 @@ def _contours_compute(bbox):
                 _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
             _cache[bbox] = (now, result)
     return result
+
+
+def _enc_view(bbox):
+    """Local NOAA ENC data for this viewport, or None when no chart cell
+    covers it (or the store is absent). Never raises: on any failure the
+    caller falls back to the live state-GIS path unchanged."""
+    if enc_store is None:
+        return None
+    try:
+        cells = enc_store.cells_intersecting(bbox)
+        if not cells:
+            return None
+        w, s, e, n = (float(v) for v in bbox.split(','))
+        cap = 1200 if (e - w) > 0.5 else 2500
+        present = {c['band'] for c in cells}
+        ordered = [b for b in enc_store.band_preference(e - w) if b in present]
+        if not ordered:
+            return None
+        # Prefer the finest suitable band that actually charts this view;
+        # a harbour cell clipping one corner must not blank the open-lake
+        # contours a coarser cell would have provided.
+        band = ordered[0]
+        enc_contours = areas = soundings = None
+        total = 0
+        for candidate in ordered:
+            c_try = enc_store.query_contours(bbox, candidate)
+            a_try = enc_store.query_depth_areas(bbox, candidate)
+            s_try, t_try = enc_store.query_soundings(bbox, candidate, cap)
+            if c_try or a_try or t_try:
+                band, enc_contours, areas, soundings, total = (
+                    candidate, c_try, a_try, s_try, t_try)
+                break
+        if enc_contours is None:
+            enc_contours, areas, soundings, total = [], [], [], 0
+        names = sorted({c['name'] for c in cells if c['band'] == band})
+        return {'contours': enc_contours, 'depth_areas': areas,
+                'soundings': soundings, 'soundings_total': total,
+                'cells': names,
+                'source_status': {'name': 'NOAA ENC (local)', 'count': len(enc_contours),
+                                  'survey_count': len(enc_contours), 'status': 'ok',
+                                  'band': band, 'cells': names}}
+    except Exception:
+        return None
 
 
 def points(coords):

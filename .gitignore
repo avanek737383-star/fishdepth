@@ -6,3 +6,6 @@ data/dnr/work*.png
 data/dnr/v1-1.png
 data/dnr/v2-1.png
 data/dnr/v2hi-1.png
+
+# NOAA ENC download + built store are data, regenerable via ingest_enc.py
+data/enc/

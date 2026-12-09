@@ -37,7 +37,17 @@ exposes S-57 classes (DEPARE, RECTR), confirming NOAA ENC underneath.
    cache, in-flight coalescing, and a 600 ms frontend debounce. Fresh Lake
    Michigan view: 12.0 s → 6.8 s, 323 contours, payload −35%.
 
-## Phase 2 — Great Lakes full ENC rendering (data-ready; rendering is the work)
+## Phase 2 — Great Lakes full ENC rendering — INTERIM SCOPE DONE (Dec 9 2026)
+Local ingest of all 499 Michigan-package cells (20,538 DEPCNT contours, 15,583
+DEPARE depth areas, 124,182 SOUNDG soundings; metres converted to feet at ingest)
+into data/enc/enc.db (SQLite + RTree, per-class, band-aware chart selection).
+/api/contours now serves ENC contours/soundings/depth areas wherever chart cells
+cover the view, replacing the live state-GIS Great Lakes fan-out; the UI renders
+graded-blue DEPARE shading and feet sounding numerals (zoom >= 12) with layer
+toggles. Local ENC query ~0.1 s vs ~6.8 s for the old path. Remaining from the
+full vision below: SBDARE seabed labels, buoys/lights, bridge clearances, wrecks,
+routes. The downloaded cells + built store live in data/enc/ (gitignored data;
+rebuild any time with ingest_enc.py).
 Source: NOAA ENC (S-57), free from charts.noaa.gov — full catalog zip
 770 MB, Michigan state zip 30 MB, ENC Product Catalog XML for scripted
 weekly updates; also NOAA "ENC Direct to GIS" Esri REST services. Public
