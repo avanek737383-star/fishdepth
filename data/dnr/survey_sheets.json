@@ -20,5 +20,27 @@
   "fit_median_m": 35.7,
   "fit_core_median_m": 23.0,
   "note": "Historical surveyed contours (5 ft interval) as drawn on the DNR sheet; the state's digital Inland Lake Contours layer has no vector contours for this lake. Registration is anchored to the main-basin shoreline; the marshy west arm of the 1949 drawing differs from the modern shoreline."
+ },
+ {
+  "id": "lower-crooked-lake-dnr",
+  "name": "Lower Crooked Lake - DNR survey sheet",
+  "lake": "Lower Crooked Lake",
+  "county": "Barry",
+  "image": "/sheets/lcl_sheet_overlay.png",
+  "bounds": [
+   [
+    42.45832024384837,
+    -85.47909642764579
+   ],
+   [
+    42.487486526334465,
+    -85.4447544035506
+   ]
+  ],
+  "source": "Michigan DNR / Institute for Fisheries Research Lake Inventory Map, Crooked Lake (Lower Part); marginal survey & soundings Feb-Mar 1950 (417 acres)",
+  "fit_rms_m": 81.0,
+  "fit_median_m": 34.7,
+  "fit_core_median_m": 19.0,
+  "note": "Historical surveyed contours as drawn on the DNR sheet; the state's digital Inland Lake Contours layer has no vector contours for this lake. Registration is anchored to the best-agreeing shoreline reaches; marsh edges, inlets and the 1950 sheet's north-east basin shore differ in detail from the modern shoreline, and the modern hydrography polygon also takes in marsh water the 1950 survey drew as shore."
  }
 ]
