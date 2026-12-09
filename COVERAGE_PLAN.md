@@ -44,10 +44,27 @@ into data/enc/enc.db (SQLite + RTree, per-class, band-aware chart selection).
 /api/contours now serves ENC contours/soundings/depth areas wherever chart cells
 cover the view, replacing the live state-GIS Great Lakes fan-out; the UI renders
 graded-blue DEPARE shading and feet sounding numerals (zoom >= 12) with layer
-toggles. Local ENC query ~0.1 s vs ~6.8 s for the old path. Remaining from the
-full vision below: SBDARE seabed labels, buoys/lights, bridge clearances, wrecks,
-routes. The downloaded cells + built store live in data/enc/ (gitignored data;
-rebuild any time with ingest_enc.py).
+toggles. Local ENC query ~0.1 s vs ~6.8 s for the old path. The downloaded cells
++ built store live in data/enc/ (gitignored data; rebuild any time with
+ingest_enc.py).
+
+Remaining classes landed the same day (Dec 9 2026, follow-up commit): SBDARE
+seabed areas (3,227 labeled from NATSUR), aids to navigation (5,090 stored
+points: BOYLAT/BOYSPP buoys + BCNLAT/BCNSPP beacons, with LIGHTS merged onto a
+co-located aid within 50 m at ingest -- 2,458 of 3,336 lights merged -- and
+unmatched lights kept as their own points; characteristics composed from
+LITCHR/COLOUR/SIGGRP/SIGPER, e.g. "Fl(2) G 6s"), BRIDGE (1,306 spans;
+VERCLR/HORCLR converted to feet; served merged across bands because the
+clearance attributes live on the coarser bands' copies -- the Mackinac Bridge's
+band-5 feature carries none, its band-2/4 main-span copy carries 134.8 ft
+vertical / 3,000 ft horizontal), WRECKS (751; CATWRK words + VALSOU least depth
+where charted) and route lines (1,395). All render through /api/contours with
+their own layers-modal toggles, zoom-aware and density-capped like the
+soundings. Package gap, stated plainly: the Michigan package contains ZERO
+FERWRT and ZERO RCRTCL features (the layers are absent entirely) -- its ferry
+and recommended-track lines are charted as RECTRC (1,205) and NAVLNE (190),
+which are ingested; the ingest still handles FERWRT/RCRTCL for other districts'
+packages.
 Source: NOAA ENC (S-57), free from charts.noaa.gov — full catalog zip
 770 MB, Michigan state zip 30 MB, ENC Product Catalog XML for scripted
 weekly updates; also NOAA "ENC Direct to GIS" Esri REST services. Public

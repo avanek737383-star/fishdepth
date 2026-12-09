@@ -280,6 +280,50 @@
       text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff, 0 0 3px #ffffff !important;
     }
 
+    /* NOAA ENC SEABED LABELS (SBDARE NATSUR) */
+    .seabed-label {
+      background: transparent !important; border: none !important; box-shadow: none !important;
+      color: #7a5c14 !important; font-size: 10px !important; font-style: italic !important;
+      font-weight: 700 !important; font-family: Georgia, serif !important; text-align: center !important;
+      line-height: 14px !important; pointer-events: none !important;
+      text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff, 0 0 3px #ffffff !important;
+    }
+
+    /* NOAA ENC AIDS TO NAVIGATION (BUOYS / BEACONS / LIGHTS) */
+    .navaid-label {
+      background: transparent !important; border: none !important; box-shadow: none !important;
+      pointer-events: none !important; white-space: nowrap !important;
+    }
+    .navaid-inner { display: flex; align-items: center; gap: 3px; }
+    .navaid-dot {
+      width: 11px; height: 11px; border-radius: 50%; flex: 0 0 auto;
+      border: 1.5px solid #ffffff; box-shadow: 0 0 4px rgba(0,0,0,0.7);
+    }
+    .navaid-text {
+      color: #10222e !important; font-size: 10px !important; font-weight: 800 !important;
+      font-family: ui-monospace, monospace !important;
+      text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff, 0 0 3px #ffffff !important;
+    }
+
+    /* NOAA ENC BRIDGE CLEARANCE LABELS */
+    .bridge-label {
+      background: rgba(7,19,33,0.88) !important; border: 1px solid #00e5ff !important;
+      color: #f0f6fc !important; font-size: 10px !important; font-weight: 800 !important;
+      padding: 1px 5px !important; border-radius: 4px !important; white-space: nowrap !important;
+      font-family: ui-monospace, monospace !important; text-align: center !important;
+      line-height: 14px !important; pointer-events: none !important;
+    }
+
+    /* NOAA ENC WRECK MARKS */
+    .wreck-label {
+      background: transparent !important; border: none !important; box-shadow: none !important;
+      color: #5b2333 !important; font-size: 10px !important; font-weight: 900 !important;
+      font-family: ui-monospace, monospace !important; text-align: center !important;
+      line-height: 14px !important; pointer-events: none !important;
+      text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff !important;
+    }
+    .wreck-label.dangerous { color: #b3001b !important; }
+
     /* SPOT LOGGING MODAL */
     #spot-modal {
       position: fixed; inset: 0; background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(8px);
@@ -473,6 +517,26 @@
         <span>🔢 NOAA ENC Soundings in Feet (Great Lakes)</span>
         <input type="checkbox" id="chk-soundings" checked>
       </label>
+      <label class="checkbox-row">
+        <span>⛴️ NOAA ENC Routes &amp; Recommended Tracks</span>
+        <input type="checkbox" id="chk-routes" checked>
+      </label>
+      <label class="checkbox-row">
+        <span>🪨 NOAA ENC Seabed Labels (Great Lakes)</span>
+        <input type="checkbox" id="chk-seabed" checked>
+      </label>
+      <label class="checkbox-row">
+        <span>🌉 NOAA ENC Bridge Clearances</span>
+        <input type="checkbox" id="chk-bridges" checked>
+      </label>
+      <label class="checkbox-row">
+        <span>⚠️ NOAA ENC Wrecks</span>
+        <input type="checkbox" id="chk-wrecks" checked>
+      </label>
+      <label class="checkbox-row">
+        <span>🚩 NOAA ENC Buoys, Beacons &amp; Lights</span>
+        <input type="checkbox" id="chk-navaids" checked>
+      </label>
 
       <button id="btn-apply-layers" class="btn-action-primary" style="margin-top:6px;">Close & Apply</button>
     </div>
@@ -505,6 +569,11 @@
     let labelsLayerGroup;
     let depthAreasLayerGroup;
     let soundingsLayerGroup;
+    let seabedLayerGroup;
+    let navaidsLayerGroup;
+    let bridgesLayerGroup;
+    let wrecksLayerGroup;
+    let routesLayerGroup;
 
     // Track active contours for dynamic sliding labels
     // Each item: { depth: number, latlngs: Array<L.LatLng> }
@@ -631,10 +700,15 @@
 
       // Vector Contours & Labels Layer Groups
       depthAreasLayerGroup = L.layerGroup().addTo(map);
+      routesLayerGroup = L.layerGroup().addTo(map);
       sheetLayerGroup = L.layerGroup().addTo(map);
       contoursLayerGroup = L.layerGroup().addTo(map);
       labelsLayerGroup = L.layerGroup().addTo(map);
       soundingsLayerGroup = L.layerGroup().addTo(map);
+      seabedLayerGroup = L.layerGroup().addTo(map);
+      bridgesLayerGroup = L.layerGroup().addTo(map);
+      wrecksLayerGroup = L.layerGroup().addTo(map);
+      navaidsLayerGroup = L.layerGroup().addTo(map);
 
       // Prominent Vessel Icon
       const vesselIcon = L.divIcon({
@@ -824,10 +898,12 @@
         document.getElementById('telem-contours').innerText = `${features.length} Lines`;
         const soundingsTotal = responses.reduce((a, d) => a + (d.soundings_total || 0), 0);
         const soundingsNote = soundingsTotal ? ` ${soundingsTotal} chart soundings in this view (NOAA ENC, feet).` : '';
+        const navaidTotal = responses.reduce((a, d) => a + (d.navaids || []).length, 0);
+        const aidsNote = navaidTotal ? ` ${navaidTotal} chart aids to navigation in this view (NOAA ENC).` : '';
         const partial = responses.some(data => !data.complete);
         document.getElementById('depth-status').textContent = partial ?
           'Some depth sources failed. Available surveys shown; pan or reload to retry.' :
-          features.length ? `${features.length} surveyed contours loaded for this view.${soundingsNote}` :
+          features.length ? `${features.length} surveyed contours loaded for this view.${soundingsNote}${aidsNote}` :
           'No surveyed depth contours available for this view.';
         document.getElementById('depth-coverage').textContent = responses[0].coverage;
         const focus = responses.map(data => data.focus_coverage).find(f =>
@@ -904,6 +980,95 @@
           });
         }
 
+        // NOAA ENC routes, seabed labels, bridges, wrecks, navaids (Great Lakes, local data)
+        const routeFeatures = responses.flatMap(data => data.routes || []);
+        const seabedFeatures = responses.flatMap(data => data.seabed || []);
+        const bridgeFeatures = responses.flatMap(data => data.bridges || []);
+        const wreckFeatures = responses.flatMap(data => data.wrecks || []);
+        const navaidFeatures = responses.flatMap(data => data.navaids || []);
+        const zoomNow = map.getZoom();
+
+        const newRouteGroup = L.layerGroup();
+        if (zoomNow >= 9) {
+          routeFeatures.forEach(f => {
+            const rp = f.properties || {};
+            const kind = rp.KIND || 'track';
+            const style = kind === 'ferry' ? { color: '#7c3aed', weight: 3, opacity: 0.85, dashArray: '10 6' } :
+              kind === 'navline' ? { color: '#555f6b', weight: 2, opacity: 0.8, dashArray: '4 5' } :
+              { color: '#c2187a', weight: 2.5, opacity: 0.85, dashArray: '12 5 2 5' };
+            const layer = L.geoJSON(f, { style });
+            const kindWord = kind === 'ferry' ? 'Ferry Route' : kind === 'navline' ? 'Navigation Line' : 'Recommended Track';
+            layer.bindPopup(`<div style="font-size:0.85rem;line-height:1.4;color:#f0f6fc;"><b style="color:#00e5ff;">${kindWord}</b>${rp.NAME ? `<br>${rp.NAME}` : ''}<br><span style="color:#9fb3c8;">NOAA ENC ${rp.enc_cell || ''}</span></div>`);
+            newRouteGroup.addLayer(layer);
+          });
+        }
+
+        const newSeabedGroup = L.layerGroup();
+        if (seabedFeatures.length && zoomNow >= 11) {
+          const stride = Math.max(1, Math.ceil(seabedFeatures.length / 40));
+          seabedFeatures.forEach((f, i) => {
+            if (i % stride) return;
+            const label = (f.properties || {}).LABEL;
+            if (!label) return;
+            const center = L.geoJSON(f).getBounds().getCenter();
+            newSeabedGroup.addLayer(L.marker(center, { interactive: false, icon: L.divIcon({ className: 'seabed-label', html: label, iconSize: [90, 14], iconAnchor: [45, 7] }) }));
+          });
+        }
+
+        const newBridgeGroup = L.layerGroup();
+        // One label per bridge: the clearance-bearing span speaks for the
+        // whole crossing (the Mackinac's three charted segments would
+        // otherwise repeat the name); when no span carries clearances,
+        // every segment is labeled.
+        const anyClearance = bridgeFeatures.some(f => {
+          const p = f.properties || {};
+          return p.VERCLR_FT != null || p.HORCLR_FT != null;
+        });
+        bridgeFeatures.forEach(f => {
+          const bp = f.properties || {};
+          const layer = L.geoJSON(f, { style: { color: '#263238', weight: 4, opacity: 0.9 } });
+          const bits = [];
+          if (bp.VERCLR_FT != null) bits.push(`V ${Math.round(bp.VERCLR_FT)} FT`);
+          if (bp.HORCLR_FT != null) bits.push(`H ${Math.round(bp.HORCLR_FT).toLocaleString('en-US')} FT`);
+          const clearanceText = bits.length ? `<br><b>Clearance:</b> vertical ${bp.VERCLR_FT != null ? Math.round(bp.VERCLR_FT) + ' FT' : '—'} · horizontal ${bp.HORCLR_FT != null ? Math.round(bp.HORCLR_FT).toLocaleString('en-US') + ' FT' : '—'}` : '<br>No clearance charted for this span.';
+          layer.bindPopup(`<div style="font-size:0.85rem;line-height:1.4;color:#f0f6fc;"><b style="color:#00e5ff;font-size:0.95rem;">${bp.NAME || 'Bridge'}</b>${clearanceText}<br><span style="color:#9fb3c8;">NOAA ENC ${bp.enc_cell || ''}</span></div>`);
+          newBridgeGroup.addLayer(layer);
+          if (zoomNow >= 8 && (bits.length || !anyClearance)) {
+            const text = `${bp.NAME || 'Bridge'}${bits.length ? ' · ' + bits.join(' · ') : ''}`;
+            const center = layer.getBounds().getCenter();
+            newBridgeGroup.addLayer(L.marker(center, { interactive: false, icon: L.divIcon({ className: 'bridge-label', html: text, iconSize: [Math.max(90, text.length * 6.4), 16], iconAnchor: [Math.max(45, text.length * 3.2), 8] }) }));
+          }
+        });
+
+        const newWreckGroup = L.layerGroup();
+        if (wreckFeatures.length && zoomNow >= 11) {
+          const stride = Math.max(1, Math.ceil(wreckFeatures.length / 250));
+          wreckFeatures.forEach((f, i) => {
+            if (i % stride) return;
+            const wp = f.properties || {};
+            const [wlon, wlat] = f.geometry.coordinates;
+            const marker = L.marker([wlat, wlon], { icon: L.divIcon({ className: `wreck-label${wp.DANGEROUS ? ' dangerous' : ''}`, html: 'Wk', iconSize: [26, 14], iconAnchor: [13, 7] }) });
+            marker.bindPopup(`<div style="font-size:0.85rem;line-height:1.4;color:#f0f6fc;"><b style="color:#00e5ff;font-size:0.95rem;">Wreck</b><br><b>Type:</b> ${wp.NAME || 'wreck'}${wp.VALSOU_FT != null ? `<br><b>Least depth:</b> <span style="color:#ffd166;font-weight:900;">${Math.round(wp.VALSOU_FT)} FT</span>` : ''}<br><span style="color:#9fb3c8;">NOAA ENC ${wp.enc_cell || ''}</span></div>`);
+            newWreckGroup.addLayer(marker);
+          });
+        }
+
+        const newNavaidGroup = L.layerGroup();
+        if (navaidFeatures.length && zoomNow >= 11) {
+          const stride = Math.max(1, Math.ceil(navaidFeatures.length / 400));
+          const dotColors = { red: '#d92b2b', green: '#1d9e4b', white: '#f5f5f5', yellow: '#f2c41c', blue: '#2b6fd9', orange: '#ef7d1a', amber: '#ef7d1a', black: '#222222', grey: '#8a8a8a', brown: '#7a4a21', violet: '#7c3aed', magenta: '#d92bb0', pink: '#f28bb4' };
+          navaidFeatures.forEach((f, i) => {
+            if (i % stride) return;
+            const np = f.properties || {};
+            const [nlon, nlat] = f.geometry.coordinates;
+            const fill = dotColors[np.COLOUR] || '#f5f5f5';
+            const marker = L.marker([nlat, nlon], { icon: L.divIcon({ className: 'navaid-label', html: `<span class="navaid-inner"><span class="navaid-dot" style="background:${fill};"></span>${np.LIGHT ? `<span class="navaid-text">${np.LIGHT}</span>` : ''}</span>`, iconSize: [130, 14], iconAnchor: [7, 7] }) });
+            const kindWord = np.KIND === 'buoy' ? 'Buoy' : np.KIND === 'beacon' ? 'Beacon' : 'Light';
+            marker.bindPopup(`<div style="font-size:0.85rem;line-height:1.4;color:#f0f6fc;"><b style="color:#00e5ff;font-size:0.95rem;">${np.NAME || kindWord}</b><br><b>Type:</b> ${kindWord}${np.COLOUR ? ` (${np.COLOUR})` : ''}${np.LIGHT ? `<br><b>Light:</b> <span style="color:#ffd166;font-weight:900;">${np.LIGHT}</span>` : ''}<br><span style="color:#9fb3c8;">NOAA ENC ${np.enc_cell || ''}</span></div>`);
+            newNavaidGroup.addLayer(marker);
+          });
+        }
+
         // ATOMIC SWAP: Clear old layers only after new features are ready (prevents lines disappearing)
         contoursLayerGroup.clearLayers();
         labelsLayerGroup.clearLayers();
@@ -914,6 +1079,26 @@
         if (soundingsLayerGroup) {
           soundingsLayerGroup.clearLayers();
           newSoundingGroup.eachLayer(layer => { soundingsLayerGroup.addLayer(layer); });
+        }
+        if (routesLayerGroup) {
+          routesLayerGroup.clearLayers();
+          newRouteGroup.eachLayer(layer => { routesLayerGroup.addLayer(layer); });
+        }
+        if (seabedLayerGroup) {
+          seabedLayerGroup.clearLayers();
+          newSeabedGroup.eachLayer(layer => { seabedLayerGroup.addLayer(layer); });
+        }
+        if (bridgesLayerGroup) {
+          bridgesLayerGroup.clearLayers();
+          newBridgeGroup.eachLayer(layer => { bridgesLayerGroup.addLayer(layer); });
+        }
+        if (wrecksLayerGroup) {
+          wrecksLayerGroup.clearLayers();
+          newWreckGroup.eachLayer(layer => { wrecksLayerGroup.addLayer(layer); });
+        }
+        if (navaidsLayerGroup) {
+          navaidsLayerGroup.clearLayers();
+          newNavaidGroup.eachLayer(layer => { navaidsLayerGroup.addLayer(layer); });
         }
 
         newLayerGroup.eachLayer(layer => {
@@ -929,6 +1114,11 @@
         labelsLayerGroup.clearLayers();
         if (depthAreasLayerGroup) depthAreasLayerGroup.clearLayers();
         if (soundingsLayerGroup) soundingsLayerGroup.clearLayers();
+        if (routesLayerGroup) routesLayerGroup.clearLayers();
+        if (seabedLayerGroup) seabedLayerGroup.clearLayers();
+        if (bridgesLayerGroup) bridgesLayerGroup.clearLayers();
+        if (wrecksLayerGroup) wrecksLayerGroup.clearLayers();
+        if (navaidsLayerGroup) navaidsLayerGroup.clearLayers();
         activeContourLines = [];
         document.getElementById('telem-contours').textContent = 'Unavailable';
         document.getElementById('depth-status').textContent = 'Depth provider unavailable. Pan or reload to retry.';
@@ -1034,6 +1224,36 @@
       if (!soundingsLayerGroup) return;
       if (e.target.checked) { if (!map.hasLayer(soundingsLayerGroup)) map.addLayer(soundingsLayerGroup); }
       else { if (map.hasLayer(soundingsLayerGroup)) map.removeLayer(soundingsLayerGroup); }
+    });
+
+    document.getElementById('chk-routes').addEventListener('change', (e) => {
+      if (!routesLayerGroup) return;
+      if (e.target.checked) { if (!map.hasLayer(routesLayerGroup)) map.addLayer(routesLayerGroup); }
+      else { if (map.hasLayer(routesLayerGroup)) map.removeLayer(routesLayerGroup); }
+    });
+
+    document.getElementById('chk-seabed').addEventListener('change', (e) => {
+      if (!seabedLayerGroup) return;
+      if (e.target.checked) { if (!map.hasLayer(seabedLayerGroup)) map.addLayer(seabedLayerGroup); }
+      else { if (map.hasLayer(seabedLayerGroup)) map.removeLayer(seabedLayerGroup); }
+    });
+
+    document.getElementById('chk-bridges').addEventListener('change', (e) => {
+      if (!bridgesLayerGroup) return;
+      if (e.target.checked) { if (!map.hasLayer(bridgesLayerGroup)) map.addLayer(bridgesLayerGroup); }
+      else { if (map.hasLayer(bridgesLayerGroup)) map.removeLayer(bridgesLayerGroup); }
+    });
+
+    document.getElementById('chk-wrecks').addEventListener('change', (e) => {
+      if (!wrecksLayerGroup) return;
+      if (e.target.checked) { if (!map.hasLayer(wrecksLayerGroup)) map.addLayer(wrecksLayerGroup); }
+      else { if (map.hasLayer(wrecksLayerGroup)) map.removeLayer(wrecksLayerGroup); }
+    });
+
+    document.getElementById('chk-navaids').addEventListener('change', (e) => {
+      if (!navaidsLayerGroup) return;
+      if (e.target.checked) { if (!map.hasLayer(navaidsLayerGroup)) map.addLayer(navaidsLayerGroup); }
+      else { if (map.hasLayer(navaidsLayerGroup)) map.removeLayer(navaidsLayerGroup); }
     });
 
     document.getElementById('btn-recenter').addEventListener('click', () => {

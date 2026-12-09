@@ -19,9 +19,11 @@ SOURCES = [(f'{ROOT}/elevation/MapServer/{i}', name) for i, name in enumerate(
     ['Lake Erie', 'Lake Michigan', 'Lake St. Clair', 'Saginaw Bay (Lake Huron)'])]
 SOURCES.append((f'{ROOT}/hydro/MapServer/4', 'Michigan inland lakes'))
 COVERAGE = ('Available surveys: NOAA ENC charts (surveyed chart data, stored locally) '
-            'for the Great Lakes where charted; Michigan state surveys for Lake Michigan, '
-            'Lake Erie, Lake St. Clair, Saginaw Bay and surveyed Michigan inland lakes. '
-            'Coverage has gaps; no contours or soundings are invented for missing areas.')
+            'for the Great Lakes where charted -- contours, soundings, depth areas, '
+            'seabed types, aids to navigation, bridge clearances, wrecks and charted '
+            'routes all come from that same ENC store; Michigan state surveys for Lake '
+            'Michigan, Lake Erie, Lake St. Clair, Saginaw Bay and surveyed Michigan '
+            'inland lakes. Coverage has gaps; nothing is invented for missing areas.')
 _cache = {}
 _lock = threading.Lock()
 _inflight = {}
@@ -205,11 +207,21 @@ def _contours_compute(bbox):
         result['depth_areas'] = enc['depth_areas']
         result['soundings'] = enc['soundings']
         result['soundings_total'] = enc['soundings_total']
+        result['seabed'] = enc['seabed']
+        result['navaids'] = enc['navaids']
+        result['bridges'] = enc['bridges']
+        result['wrecks'] = enc['wrecks']
+        result['routes'] = enc['routes']
         result['enc_cells'] = enc['cells']
     else:
         result['depth_areas'] = []
         result['soundings'] = []
         result['soundings_total'] = 0
+        result['seabed'] = []
+        result['navaids'] = []
+        result['bridges'] = []
+        result['wrecks'] = []
+        result['routes'] = []
         result['enc_cells'] = []
     result['focus_coverage'] = focused_lake_coverage(bbox, features, complete)
     # Never cache a failed provider response as a successful empty viewport.
@@ -256,6 +268,11 @@ def _enc_view(bbox):
         names = sorted({c['name'] for c in cells if c['band'] == band})
         return {'contours': enc_contours, 'depth_areas': areas,
                 'soundings': soundings, 'soundings_total': total,
+                'seabed': enc_store.query_seabed(bbox, band),
+                'navaids': enc_store.query_navaids(bbox, band),
+                'bridges': enc_store.query_bridges(bbox, ordered),
+                'wrecks': enc_store.query_wrecks(bbox, band),
+                'routes': enc_store.query_routes(bbox, band),
                 'cells': names,
                 'source_status': {'name': 'NOAA ENC (local)', 'count': len(enc_contours),
                                   'survey_count': len(enc_contours), 'status': 'ok',
