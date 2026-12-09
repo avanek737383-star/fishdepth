@@ -1,0 +1,4 @@
+__pycache__/
+*.log
+fish_spots.db
+backups/
