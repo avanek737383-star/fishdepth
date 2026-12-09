@@ -1,0 +1,24 @@
+[
+ {
+  "id": "upper-crooked-lake-dnr",
+  "name": "Upper Crooked Lake - DNR survey sheet",
+  "lake": "Upper Crooked Lake",
+  "county": "Barry",
+  "image": "/sheets/ucl_sheet_overlay.png",
+  "bounds": [
+   [
+    42.47797295509259,
+    -85.44817686464167
+   ],
+   [
+    42.50206680164756,
+    -85.41120944108722
+   ]
+  ],
+  "source": "Michigan DNR / Institute for Fisheries Research Lake Inventory Map, Crooked Lake (Upper Part); marginal survey & soundings 1949, inventory 1963",
+  "fit_rms_m": 87.6,
+  "fit_median_m": 35.7,
+  "fit_core_median_m": 23.0,
+  "note": "Historical surveyed contours (5 ft interval) as drawn on the DNR sheet; the state's digital Inland Lake Contours layer has no vector contours for this lake. Registration is anchored to the main-basin shoreline; the marshy west arm of the 1949 drawing differs from the modern shoreline."
+ }
+]

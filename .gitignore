@@ -2,3 +2,7 @@ __pycache__/
 *.log
 fish_spots.db
 backups/
+data/dnr/work*.png
+data/dnr/v1-1.png
+data/dnr/v2-1.png
+data/dnr/v2hi-1.png

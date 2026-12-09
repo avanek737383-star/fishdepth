@@ -147,6 +147,43 @@ class FishRequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"status": "running", "service": "FishDepth Marine Chart", "port": PORT}).encode("utf-8"))
             return
 
+        if path == "/api/survey-sheets":
+            qs = urllib.parse.parse_qs(parsed.query)
+            try:
+                w, s_, e, n = (float(v) for v in qs.get("bbox", ["0,0,0,0"])[0].split(","))
+            except ValueError:
+                w = s_ = e = n = 0.0
+            try:
+                registry = json.loads((BASE_DIR / "data" / "dnr" / "survey_sheets.json").read_text())
+            except Exception:
+                registry = []
+            sheets = []
+            for sheet in registry:
+                (sw_lat, sw_lon), (ne_lat, ne_lon) = sheet["bounds"]
+                if sw_lon <= e and ne_lon >= w and sw_lat <= n and ne_lat >= s_:
+                    sheets.append(sheet)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "ok", "count": len(sheets), "sheets": sheets}).encode("utf-8"))
+            return
+
+        if path.startswith("/sheets/"):
+            name = Path(path).name
+            try:
+                registry = json.loads((BASE_DIR / "data" / "dnr" / "survey_sheets.json").read_text())
+                allowed = {Path(sh["image"]).name for sh in registry}
+            except Exception:
+                allowed = set()
+            file_path = BASE_DIR / "data" / "dnr" / name
+            if name in allowed and file_path.exists():
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.end_headers()
+                with open(file_path, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+
         # Static files
         if path == "/" or path == "/index.html":
             file_path = STATIC_DIR / "index.html"

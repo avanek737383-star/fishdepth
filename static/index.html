@@ -386,6 +386,7 @@
 
   <details id="depth-info">
     <summary id="depth-status" role="status">Loading depth surveys…</summary>
+    <p id="sheet-note" hidden></p>
     <p id="depth-coverage">Coverage: Lake Michigan, Lake Erie, Lake St. Clair, Saginaw Bay and surveyed Michigan inland lakes. Worldwide bathymetry is unavailable from this source.</p>
     <p>Bathymetry: Michigan GIS. Basemap: © OpenStreetMap contributors / OpenTopoMap / Esri. Seamarks: OpenSeaMap. Depth surveys may be incomplete or outdated.</p>
   </details>
@@ -450,6 +451,10 @@
       <label class="checkbox-row">
         <span>⚓ OpenSeaMap Marine Aids & Buoys</span>
         <input type="checkbox" id="chk-seamarks" checked>
+      </label>
+      <label class="checkbox-row">
+        <span>🗺️ Historical DNR Survey Sheets (where available)</span>
+        <input type="checkbox" id="chk-survey-sheets" checked>
       </label>
 
       <button id="btn-apply-layers" class="btn-action-primary" style="margin-top:6px;">Close & Apply</button>
@@ -606,6 +611,7 @@
       openSeaMapLayer = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', { maxZoom: 18, opacity: 0.95 }).addTo(map);
 
       // Vector Contours & Labels Layer Groups
+      sheetLayerGroup = L.layerGroup().addTo(map);
       contoursLayerGroup = L.layerGroup().addTo(map);
       labelsLayerGroup = L.layerGroup().addTo(map);
 
@@ -644,7 +650,8 @@
         clearTimeout(contourDebounceTimer);
         contourDebounceTimer = setTimeout(() => {
           loadVectorContours();
-        }, 220);
+          loadSurveySheets();
+        }, 600);
       });
 
       map.on('zoomstart', () => { contourLabelsZooming = true; labelsLayerGroup.clearLayers(); });
@@ -655,6 +662,7 @@
 
       updateMapRange();
       loadVectorContours();
+      loadSurveySheets();
     }
 
     // Keep disconnected parts separate: labels must never bridge clipped shorelines.
@@ -719,6 +727,36 @@
           until-=length;
         }
       }
+    }
+
+    // Historical DNR survey sheets: lakes the state surveyed on paper but
+    // never digitized (e.g. Upper Crooked Lake) are shown as the original
+    // georeferenced chart instead of a coverage gap.
+    let sheetLayerGroup = null;
+    let surveySheetsEnabled = true;
+    async function loadSurveySheets() {
+      if (!map || !sheetLayerGroup) return;
+      sheetLayerGroup.clearLayers();
+      const note = document.getElementById('sheet-note');
+      if (!surveySheetsEnabled) { if (note) note.hidden = true; return; }
+      const b = map.getBounds();
+      const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].join(',');
+      try {
+        const res = await fetch(`/api/survey-sheets?bbox=${bbox}`);
+        const data = await res.json();
+        const sheets = data.sheets || [];
+        sheets.forEach(sheet => {
+          L.imageOverlay(sheet.image, sheet.bounds, { opacity: 0.92, interactive: false }).addTo(sheetLayerGroup);
+        });
+        if (note) {
+          if (sheets.length) {
+            note.hidden = false;
+            note.textContent = `Historical DNR survey sheet shown for ${sheets.map(x => x.lake).join(', ')}: the state has no digital contours for this lake, so the original surveyed chart (contours as drawn) is overlaid. Registration is approximate (main-basin shoreline fit, median ~${sheets[0].fit_core_median_m} m).`;
+          } else {
+            note.hidden = true;
+          }
+        }
+      } catch (err) { /* sheets are an enhancement; contours still load */ }
     }
 
     // Load Real Vector Depth Contours via NUC proxy with ATOMIC replacement (no blank flashes)
@@ -919,6 +957,11 @@
         if (map.hasLayer(contoursLayerGroup)) map.removeLayer(contoursLayerGroup);
         if (map.hasLayer(labelsLayerGroup)) map.removeLayer(labelsLayerGroup);
       }
+    });
+
+    document.getElementById('chk-survey-sheets').addEventListener('change', (e) => {
+      surveySheetsEnabled = e.target.checked;
+      loadSurveySheets();
     });
 
     document.getElementById('chk-seamarks').addEventListener('change', (e) => {

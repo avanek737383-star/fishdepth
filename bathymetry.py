@@ -19,6 +19,31 @@ COVERAGE = ('Available surveys: Lake Michigan, Lake Erie, Lake St. Clair, Sagina
             'provide worldwide bathymetry. No contours are invented for missing areas.')
 _cache = {}
 _lock = threading.Lock()
+_inflight = {}
+
+
+def quantize_bbox(bbox):
+    # Snap outward to a 0.01-degree grid so small pans reuse one cached,
+    # coalesced computation instead of re-querying the state GIS every move.
+    w, s_, e, n = map(float, bbox.split(','))
+    q = 0.01
+    w, s_ = math.floor(w / q) * q, math.floor(s_ / q) * q
+    e, n = math.ceil(e / q) * q, math.ceil(n / q) * q
+    return ','.join(str(round(v, 6)) for v in (w, s_, e, n))
+
+
+def round_coords(coords):
+    if coords and isinstance(coords[0], (float, int)):
+        return [round(coords[0], 6), round(coords[1], 6)]
+    return [round_coords(c) for c in coords]
+
+
+def round_features(features):
+    for f in features:
+        geom = f.get('geometry')
+        if geom and geom.get('coordinates'):
+            geom['coordinates'] = round_coords(geom['coordinates'])
+    return features
 
 
 def request_json(url, params):
@@ -51,7 +76,7 @@ def query_all(url, params):
     def fetch_ids(batch):
         data = request_json(url + '/query', {
             'objectIds': ','.join(map(str, batch)), 'outFields': '*',
-            'outSR': 4326, 'f': 'geojson'})
+            'outSR': 4326, 'f': 'geojson', 'geometryPrecision': 6})
         if data.get('exceededTransferLimit') or len(data.get('features', [])) != len(batch):
             if len(batch) == 1:
                 raise RuntimeError('Incomplete GIS feature response')
@@ -94,12 +119,37 @@ def focused_lake_coverage(bbox, features, complete):
 
 
 def contours(raw_bbox):
-    bbox = validate_bbox(raw_bbox)
+    bbox = quantize_bbox(validate_bbox(raw_bbox))
     now = time.monotonic()
     with _lock:
         cached = _cache.get(bbox)
-        if cached and now - cached[0] < 900:
+        if cached and now - cached[0] < 3600:
             return cached[1]
+        pending = _inflight.get(bbox)
+        if pending is None:
+            pending = threading.Event()
+            _inflight[bbox] = pending
+            owner = True
+        else:
+            owner = False
+    if not owner:
+        # An identical viewport is already being computed; share its result
+        # instead of fanning out a duplicate set of provider queries.
+        pending.wait(timeout=180)
+        with _lock:
+            cached = _cache.get(bbox)
+        if cached:
+            return cached[1]
+    try:
+        return _contours_compute(bbox)
+    finally:
+        with _lock:
+            _inflight.pop(bbox, None)
+        pending.set()
+
+
+def _contours_compute(bbox):
+    now = time.monotonic()
     params = {'where': '1=1', 'geometry': bbox, 'geometryType': 'esriGeometryEnvelope',
               'inSR': 4326, 'spatialRel': 'esriSpatialRelIntersects'}
     def load(source):
@@ -126,7 +176,7 @@ def contours(raw_bbox):
             return [], {'name': name, 'url': url, 'count': 0, 'status': 'error', 'error': str(exc)}
     with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
         results = list(pool.map(load, SOURCES))
-    features = [f for fs, _ in results for f in fs]
+    features = round_features([f for fs, _ in results for f in fs])
     sources = [status for _, status in results]
     complete = all(s['status'] == 'ok' for s in sources)
     result = {'type': 'FeatureCollection', 'bbox': bbox, 'count': len(features),
@@ -138,7 +188,7 @@ def contours(raw_bbox):
     # Never cache a failed provider response as a successful empty viewport.
     if complete and (result['focus_coverage'] or {}).get('status') != 'unknown':
         with _lock:
-            if len(_cache) >= 64:
+            if len(_cache) >= 256:
                 _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
             _cache[bbox] = (now, result)
     return result
