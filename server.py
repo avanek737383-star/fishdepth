@@ -2,7 +2,7 @@
 """
 FishDepth - Marine Depth Chart & Hot Fishing Spots Web Service
 Standalone service on Alpine NUC with SQLite caching, NOAA/OpenSeaMap bathymetry layers,
-live bearing & heading calculation, Screen Wake Lock API, and dynamic sliding depth labels.
+live bearing & heading calculation and dynamic sliding depth labels.
 Port: 8098 (served via Tailscale HTTPS on port 8446)
 """
 

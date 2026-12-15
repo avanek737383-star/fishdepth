@@ -82,10 +82,6 @@
       color: var(--text); padding: 6px 12px; border-radius: 20px; font-size: 0.78rem; font-weight: 600;
       display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
     }
-    .hud-btn.wake-active {
-      background: rgba(6, 214, 160, 0.2); border-color: var(--success); color: var(--success);
-      box-shadow: 0 0 10px rgba(6, 214, 160, 0.3);
-    }
 
     .hud-row-primary { gap:8px; flex-wrap:wrap; }
     .brand-title, .hud-actions { flex-shrink:0; }
@@ -384,7 +380,7 @@
     <div class="hud-row-primary">
       <div class="brand-title">
         <span>⚓ FishDepth</span>
-        <span class="brand-badge">v2.1.0</span>
+        <span class="brand-badge">v2.1.1</span>
       </div>
       <div class="hud-actions">
         <button id="btn-force-reload" class="hud-btn" title="Clear Cache & Hard Reload Page" style="background:rgba(239,68,68,0.15);border-color:#ef4444;color:#fca5a5;">
@@ -394,10 +390,6 @@
         <button id="btn-quick-recalib" class="hud-btn" title="Recalibrate Compass Sensor" style="background:rgba(56,189,248,0.15);border-color:#38bdf8;color:#38bdf8;">
           <span>🎯</span>
           <span>CALIB</span>
-        </button>
-        <button id="wake-toggle" class="hud-btn wake-active" title="Keep Screen Awake">
-          <span id="wake-icon">⚡</span>
-          <span id="wake-text">WAKE ON</span>
         </button>
       </div>
     </div>
@@ -572,8 +564,6 @@
     let awaitingLocation = true;   // first fix (or failure) still pending
     let userMovedMap = false;      // user panned/searched before first fix
     const FALLBACK_VIEW = { lat: 42.87, lon: -85.87, zoom: 11 }; // West Michigan
-    let wakeLock = null;
-    let wakeLockEnabled = true;
     let map, vesselMarker;
 
     let osmLayer, topoLayer, satLayer, openSeaMapLayer;
@@ -634,24 +624,7 @@
       }
     });
 
-    // Wake Lock
-    async function requestWakeLock() {
-      if ('wakeLock' in navigator) {
-        try { wakeLock = await navigator.wakeLock.request('screen'); updateWakeUI(true); }
-        catch (e) { updateWakeUI(false); }
-      }
-    }
-    function releaseWakeLock() { if (wakeLock) { wakeLock.release(); wakeLock = null; } updateWakeUI(false); }
-    function updateWakeUI(active) {
-      const btn = document.getElementById('wake-toggle');
-      const text = document.getElementById('wake-text');
-      if (active) { btn.classList.add('wake-active'); text.innerText = 'WAKE ON'; }
-      else { btn.classList.remove('wake-active'); text.innerText = 'WAKE OFF'; }
-    }
-    document.getElementById('wake-toggle').addEventListener('click', () => {
-      wakeLockEnabled = !wakeLockEnabled;
-      if (wakeLockEnabled) requestWakeLock(); else releaseWakeLock();
-    });
+    // Screen-awake is handled by the Service Launcher master toggle.
 
     // Compass Inversion Button
     document.getElementById('btn-compass-flip').addEventListener('click', () => {
@@ -1414,17 +1387,11 @@
       }
     });
 
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && wakeLockEnabled) {
-        requestWakeLock();
-      }
-    });
 
     window.addEventListener('DOMContentLoaded', () => {
       initMap();
       setupOrientation();
       startGeolocation();
-      requestWakeLock();
       runAnimationLoop();
     });
   </script>
