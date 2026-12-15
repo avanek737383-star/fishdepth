@@ -141,3 +141,26 @@ only, shading next.
   bulk reuse of i-Boating/gpsnauticalcharts data or tiles.
 - Every layer carries its source + vintage in the UI; estimates and
   modeled data are labeled as such; gaps are stated, never filled in.
+
+## Dec 14 2026 phone-bug batch (v2.1.0)
+- Startup centers on the device geolocation fix (was hard-coded Muskegon;
+  geolocation only moved the boat marker). Denial/timeout = West Michigan
+  fallback view + message; no fake position.
+- Coverage-gap banner root cause: the focus check only credited state-GIS
+  lines carrying a waterbody_id, so NOAA ENC contours inside Muskegon Lake
+  never counted and it bannered a gap over its own chart. The check is now
+  geometric (real in-lake line length, any source); paper-sheet lakes
+  report survey_sheet instead of a gap; failed checks no longer banner.
+- 0 ft shoreline outlines (ENC DEPCNT + inland) are no longer drawn as
+  contours -- they were the only vector "lines" on Upper Crooked Lake.
+- Crooked Lake sheet: the 1949 halftone bottom-type fills rendered as solid
+  black blobs over the deep basins. Overlay alpha is now density-suppressed
+  (data/dnr/clean_sheet_overlay.py): fills are a light tint, drawn contours
+  stay readable. Registration is unchanged (main-basin median ~23 m, RMS
+  ~88 m; marshy west arm worse) -- that offset is in the source sheet.
+  Survey-sheet endpoint now requires >=20% overlap so the Lower sheet no
+  longer slivers into Upper searches.
+- Depth labels: zoom-scaled budget (spacing + gap + hard cap, longest /
+  roundest lines first); soundings/seabed/navaid caps scale with zoom too.
+- iOS search zoom: inputs are 16px (the actual auto-zoom trigger),
+  viewport scale unlocked, keyboard dismissed on submit.

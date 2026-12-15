@@ -10,6 +10,9 @@ function run(z){zoom=z;vm.runInContext('updateSlidingLabels()',ctx);for(let i=0;
 const a=markers[i],b=markers[j];assert(Math.abs(a.p[0]-b.p[0])>=(a.icon.iconSize[0]+b.icon.iconSize[0])/2 || Math.abs(a.p[1]-b.p[1])>=22,'labels overlap');}
 assert(markers.every(m=>/^\d+(\.\d+)? FT$/.test(m.icon.html)));return markers.length;}
 let low=run(8),mid=run(12),high=run(16);assert(low>0);assert(mid>low);assert(high>mid);
+assert(low<=18,'zoomed-out label cap (alphabet-soup regression): '+low);
+assert(mid<=52,'mid-zoom label cap: '+mid);
+assert(high<=190,'high-zoom label cap: '+high);
 assert.equal(vm.runInContext("extractContourParts({type:'MultiLineString',coordinates:[[[0,0],[1,1]],[[3,3],[4,4]]]}).length",ctx),2);
 assert.equal(vm.runInContext("clipLabelSegment({x:-10,y:-10},{x:1100,y:-10},1000,600)",ctx),null);
 console.log(`PASS: sparse crossing contours labeled, no pairwise overlaps, zoom density ${low}/${mid}/${high}, disconnected parts preserved`);

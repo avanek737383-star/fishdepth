@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>FishDepth | Marine & Lake Depth Charts</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#071321">
@@ -36,6 +36,7 @@
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       height: 100vh;
+      height: 100dvh;
       width: 100vw;
       overflow: hidden;
       display: flex;
@@ -44,7 +45,10 @@
 
     .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
     #lake-search { display:flex; gap:8px; }
-    #lake-query { flex:1; min-width:0; background:#071321; color:#f0f6fc; border:1px solid #49627c; border-radius:6px; padding:8px; user-select:text; }
+    /* font-size >=16px: iOS Safari auto-zooms the page on focus below that,
+       which pushed the search bar offscreen. Do not shrink this. */
+    #lake-query { flex:1; min-width:0; background:#071321; color:#f0f6fc; border:1px solid #49627c; border-radius:6px; padding:8px; user-select:text; font-size:16px; min-height:44px; }
+    #location-status { font-size:0.78rem; color:var(--gold); }
     #search-results { max-height:24vh; overflow-y:auto; }
     #search-results button { display:block; width:100%; text-align:left; padding:10px; background:#10243b; color:#f0f6fc; border:1px solid #49627c; cursor:pointer; }
     #coverage-gap { position:absolute; bottom:12px; left:12px; right:12px; z-index:1000; pointer-events:none; margin:0; padding:8px 12px; background:#3a2a0c; color:#ffe5a3; font-size:0.8rem; border-bottom:1px solid #ad873d; }
@@ -336,7 +340,7 @@
     }
     .form-input {
       background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.2);
-      color: white; border-radius: 8px; padding: 8px 10px; font-size: 0.85rem; width: 100%;
+      color: white; border-radius: 8px; padding: 8px 10px; font-size: 16px; width: 100%;
     }
       @media (prefers-color-scheme: light) {
       :root {
@@ -380,6 +384,7 @@
     <div class="hud-row-primary">
       <div class="brand-title">
         <span>⚓ FishDepth</span>
+        <span class="brand-badge">v2.1.0</span>
       </div>
       <div class="hud-actions">
         <button id="btn-force-reload" class="hud-btn" title="Clear Cache & Hard Reload Page" style="background:rgba(239,68,68,0.15);border-color:#ef4444;color:#fca5a5;">
@@ -399,10 +404,11 @@
 
     <form id="lake-search" role="search">
       <label class="sr-only" for="lake-query">Search for a lake</label>
-      <input id="lake-query" type="search" placeholder="Search lakes (e.g. Upper Crooked Lake)" required maxlength="160" autocomplete="off">
+      <input id="lake-query" type="search" placeholder="Search lakes (e.g. Upper Crooked Lake)" required maxlength="160" autocomplete="off" enterkeyhint="search">
       <button class="hud-btn" type="submit">SEARCH</button>
     </form>
     <div id="search-results" aria-live="polite" hidden></div>
+    <p id="location-status" role="status" aria-live="polite">📍 Locating you… the map will center on your position.</p>
     <!-- TELEMETRY -->
     <div class="telemetry-row">
       <div class="telem-box">
@@ -559,7 +565,13 @@
 
   <script>
     // State
-    let userPos = { lat: 43.230, lon: -86.300 }; // Centered near Muskegon Lake / Lake Michigan channel
+    // No position until the device gives one. The old build hard-coded
+    // Muskegon Lake and geolocation only moved the boat marker, never the
+    // map, so every launch opened on Muskegon.
+    let userPos = null;
+    let awaitingLocation = true;   // first fix (or failure) still pending
+    let userMovedMap = false;      // user panned/searched before first fix
+    const FALLBACK_VIEW = { lat: 42.87, lon: -85.87, zoom: 11 }; // West Michigan
     let wakeLock = null;
     let wakeLockEnabled = true;
     let map, vesselMarker;
@@ -589,6 +601,8 @@
     let searchController = null;
     document.getElementById('lake-search').addEventListener('submit', async event => {
       event.preventDefault();
+      userMovedMap = true;
+      document.getElementById('lake-query').blur();
       if (searchController) searchController.abort();
       searchController = new AbortController();
       const signal = searchController.signal;
@@ -687,7 +701,7 @@
 
     // Leaflet Map Initialization
     function initMap() {
-      map = L.map('map', { zoomControl: false, attributionControl: false }).setView([userPos.lat, userPos.lon], 13);
+      map = L.map('map', { zoomControl: false, attributionControl: false }).setView([FALLBACK_VIEW.lat, FALLBACK_VIEW.lon], FALLBACK_VIEW.zoom);
       L.control.scale({ imperial: true, metric: false, position: 'bottomleft', maxWidth: 140 }).addTo(map);
 
       // Base layers
@@ -725,7 +739,7 @@
         iconAnchor: [24, 26]
       });
 
-      vesselMarker = L.marker([userPos.lat, userPos.lon], { icon: vesselIcon, zIndexOffset: 3000 }).addTo(map);
+      vesselMarker = L.marker([FALLBACK_VIEW.lat, FALLBACK_VIEW.lon], { icon: vesselIcon, zIndexOffset: 3000, opacity: 0 });
 
       // Map navigation listeners: update sliding labels live during pan
       map.on('move', () => {
@@ -755,9 +769,12 @@
         updateSlidingLabels();
       });
 
+      map.on('dragstart', () => { userMovedMap = true; });
       updateMapRange();
-      loadVectorContours();
-      loadSurveySheets();
+      // First contour load waits for the location verdict (fix centers the
+      // map first; failure loads this fallback view) so we never fetch or
+      // flash the wrong lake. startGeolocation always resolves it.
+      if (!awaitingLocation) { loadVectorContours(); loadSurveySheets(); }
     }
 
     // Keep disconnected parts separate: labels must never bridge clipped shorelines.
@@ -791,13 +808,41 @@
       labelsLayerGroup.clearLayers();
       if (contourLabelsZooming) return;
       const zoom=map.getZoom(), size=map.getSize();
-      // More labels per screen at higher zoom, with a readable minimum gap.
-      const spacing=Math.max(100, 380 - (zoom-8)*40);
-      const occupied=[];
-      for (const item of activeContourLines) {
-        const text=`${Number(item.depth.toFixed(1))} FT`;
-        const width=text.length*8+16, height=22, gap=10;
+      // Dynamic label budget: zoomed out, a whole lake of contours used to
+      // pack the screen with FT badges (collision checks only prevented
+      // literal overlap). Spacing, minimum gap, AND a hard on-screen cap
+      // now all scale with zoom; zooming in earns more labels.
+      const budget = zoom<=9 ? {spacing:560,cap:18,gap:26} :
+        zoom===10 ? {spacing:480,cap:26,gap:24} :
+        zoom===11 ? {spacing:420,cap:36,gap:22} :
+        zoom===12 ? {spacing:340,cap:52,gap:18} :
+        zoom===13 ? {spacing:270,cap:72,gap:16} :
+        zoom===14 ? {spacing:210,cap:100,gap:14} :
+        zoom===15 ? {spacing:165,cap:140,gap:12} :
+                    {spacing:130,cap:190,gap:10};
+      const areaScale=Math.min(1.2,Math.max(0.45,(size.x*size.y)/600000));
+      const cap=Math.max(8,Math.round(budget.cap*areaScale));
+      const spacing=budget.spacing;
+      // Project once, then spend the budget on the lines that matter:
+      // longest visible lines first, round depths preferred zoomed out.
+      const projected=activeContourLines.map(item=>{
         const points=item.latlngs.map(p => map.latLngToContainerPoint(p));
+        let visible=0;
+        for (let i=1;i<points.length;i++) {
+          const seg=clipLabelSegment(points[i-1],points[i],size.x,size.y);
+          if (seg) visible+=Math.hypot(seg[1].x-seg[0].x,seg[1].y-seg[0].y);
+        }
+        const r=Math.round(item.depth);
+        const roundness = r%10===0 ? 0 : r%5===0 ? 1 : 2;
+        return {item,points,visible,roundness};
+      }).filter(x=>x.visible>40)
+        .sort((a,b)=> (zoom<=12 ? a.roundness-b.roundness : 0) || b.visible-a.visible);
+      const occupied=[];
+      let placed=0;
+      for (const {item,points} of projected) {
+        if (placed>=cap) break;
+        const text=`${Number(item.depth.toFixed(1))} FT`;
+        const width=text.length*8+16, height=22, gap=budget.gap;
         let until=spacing/2;
         for (let i=1;i<points.length;i++) {
           const segment=clipLabelSegment(points[i-1],points[i],size.x,size.y);
@@ -811,6 +856,7 @@
             if (box.left>=0 && box.top>=0 && box.right<=size.x && box.bottom<=size.y &&
                 !occupied.some(o => box.left<o.right && box.right>o.left && box.top<o.bottom && box.bottom>o.top)) {
               occupied.push(box);
+              placed++;
               L.marker(map.containerPointToLatLng([x,y]), {
                 icon:L.divIcon({className:'clean-depth-tooltip',html:text,
                   iconSize:[width,height],iconAnchor:[width/2,height/2]}),
@@ -841,12 +887,12 @@
         const data = await res.json();
         const sheets = data.sheets || [];
         sheets.forEach(sheet => {
-          L.imageOverlay(sheet.image, sheet.bounds, { opacity: 0.92, interactive: false }).addTo(sheetLayerGroup);
+          L.imageOverlay(sheet.image, sheet.bounds, { opacity: 0.9, interactive: false }).addTo(sheetLayerGroup);
         });
         if (note) {
           if (sheets.length) {
             note.hidden = false;
-            note.textContent = `Historical DNR survey sheet shown for ${sheets.map(x => x.lake).join(', ')}: the state has no digital contours for this lake, so the original surveyed chart (contours as drawn) is overlaid. Registration is approximate (main-basin shoreline fit, median ~${sheets[0].fit_core_median_m} m).`;
+            note.textContent = `Historical DNR survey sheet shown for ${sheets.map(x => x.lake).join(', ')}: the state has no digital contours for this lake, so the original surveyed chart is overlaid (bottom-type shading tinted down so the drawn contours stay readable). Registration is approximate — main-basin shoreline fit median ~${sheets[0].fit_core_median_m} m, worse in marshy arms — so sheet lines can sit a boat-length or more from the modern shoreline. That offset is in the 1949/1950 source, not a rendering bug.`;
           } else {
             note.hidden = true;
           }
@@ -907,8 +953,11 @@
           'No surveyed depth contours available for this view.';
         document.getElementById('depth-coverage').textContent = responses[0].coverage;
         const focus = responses.map(data => data.focus_coverage).find(f =>
-          f && (f.status === 'coverage_gap' || f.status === 'unknown'));
+          f && f.status === 'coverage_gap');
         const gapNotice = document.getElementById('coverage-gap');
+        // Banner only a verified gap. 'unknown' (check failed) and
+        // 'survey_sheet' (paper chart shown) must not claim a gap over
+        // contours already on screen.
         const gapMessage = partial ? '' : focus ? focus.message : !features.length ?
           'Coverage gap: no surveyed depth contours available in this view from the current source.' : '';
         gapNotice.textContent = gapMessage;
@@ -969,7 +1018,8 @@
         });
         const newSoundingGroup = L.layerGroup();
         if (soundingFeatures.length && map.getZoom() >= 12) {
-          const stride = Math.max(1, Math.ceil(soundingFeatures.length / 350));
+          const soundingCap = map.getZoom()>=16 ? 350 : map.getZoom()===15 ? 250 : map.getZoom()===14 ? 170 : map.getZoom()===13 ? 110 : 70;
+          const stride = Math.max(1, Math.ceil(soundingFeatures.length / soundingCap));
           soundingFeatures.forEach((f, i) => {
             if (i % stride) return;
             const d = Number(f.properties.DEPTH_FT);
@@ -1005,7 +1055,7 @@
 
         const newSeabedGroup = L.layerGroup();
         if (seabedFeatures.length && zoomNow >= 11) {
-          const stride = Math.max(1, Math.ceil(seabedFeatures.length / 40));
+          const stride = Math.max(1, Math.ceil(seabedFeatures.length / (zoomNow>=14 ? 40 : zoomNow===13 ? 25 : 15)));
           seabedFeatures.forEach((f, i) => {
             if (i % stride) return;
             const label = (f.properties || {}).LABEL;
@@ -1055,7 +1105,7 @@
 
         const newNavaidGroup = L.layerGroup();
         if (navaidFeatures.length && zoomNow >= 11) {
-          const stride = Math.max(1, Math.ceil(navaidFeatures.length / 400));
+          const stride = Math.max(1, Math.ceil(navaidFeatures.length / (zoomNow>=14 ? 400 : zoomNow===13 ? 250 : zoomNow===12 ? 170 : 110)));
           const dotColors = { red: '#d92b2b', green: '#1d9e4b', white: '#f5f5f5', yellow: '#f2c41c', blue: '#2b6fd9', orange: '#ef7d1a', amber: '#ef7d1a', black: '#222222', grey: '#8a8a8a', brown: '#7a4a21', violet: '#7c3aed', magenta: '#d92bb0', pink: '#f28bb4' };
           navaidFeatures.forEach((f, i) => {
             if (i % stride) return;
@@ -1148,27 +1198,62 @@
       document.getElementById('telem-range').innerText = `${span} mi`;
     }
 
-    // Geolocation
+    // Geolocation: default to the user's current position. The first fix
+    // centers the map (unless the user already panned/searched); denial or
+    // timeout keeps the West Michigan fallback view with a plain message
+    // instead of silently pretending to be somewhere else.
+    function setLocationStatus(text) {
+      const el = document.getElementById('location-status');
+      if (el) { el.textContent = text; el.hidden = !text; }
+    }
+    function resolveAwaitingLocation() {
+      if (!awaitingLocation) return;
+      awaitingLocation = false;
+      if (map) { loadVectorContours(); loadSurveySheets(); }
+    }
+    function locationFailed(err) {
+      console.warn(err);
+      if (awaitingLocation) {
+        setLocationStatus('📍 Location unavailable (permission denied or no fix) — showing West Michigan. Search for a lake, or tap 🎯 to retry.');
+        resolveAwaitingLocation();
+      }
+    }
     function startGeolocation() {
-      if (!('geolocation' in navigator)) return;
+      if (!('geolocation' in navigator)) { locationFailed(new Error('no geolocation')); return; }
+      if (!window.isSecureContext) {
+        setLocationStatus('📍 Location needs the secure (HTTPS) FishDepth address — showing West Michigan. Search for a lake.');
+        resolveAwaitingLocation();
+        return;
+      }
       navigator.geolocation.getCurrentPosition(
         (pos) => updatePos(pos),
-        (err) => console.warn(err),
-        { enableHighAccuracy: false, timeout: 4000 }
+        (err) => locationFailed(err),
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
       );
       navigator.geolocation.watchPosition(
         (pos) => updatePos(pos),
-        (err) => console.warn(err),
+        (err) => { if (awaitingLocation) locationFailed(err); },
         { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
       );
+      // Never leave the map contour-less waiting on a silent GPS.
+      setTimeout(() => { if (awaitingLocation) locationFailed(new Error('location timeout')); }, 10000);
     }
 
     function updatePos(pos) {
-      userPos.lat = pos.coords.latitude;
-      userPos.lon = pos.coords.longitude;
+      const firstFix = !userPos;
+      userPos = { lat: pos.coords.latitude, lon: pos.coords.longitude };
       const spdKts = pos.coords.speed ? (pos.coords.speed * 1.94384).toFixed(1) : '0.0';
       document.getElementById('telem-spd').innerText = `${spdKts} kt`;
-      if (vesselMarker) vesselMarker.setLatLng([userPos.lat, userPos.lon]);
+      if (vesselMarker) {
+        vesselMarker.setLatLng([userPos.lat, userPos.lon]);
+        if (!map.hasLayer(vesselMarker)) vesselMarker.addTo(map);
+        vesselMarker.setOpacity(1);
+      }
+      if (firstFix) {
+        setLocationStatus('');
+        if (map && !userMovedMap) map.setView([userPos.lat, userPos.lon], 14);
+        resolveAwaitingLocation();
+      }
     }
 
     // Layer Controls
@@ -1257,7 +1342,14 @@
     });
 
     document.getElementById('btn-recenter').addEventListener('click', () => {
-      map.setView([userPos.lat, userPos.lon], 14, { animate: true });
+      if (userPos) { map.setView([userPos.lat, userPos.lon], 14, { animate: true }); return; }
+      setLocationStatus('📍 Locating you…');
+      if ('geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => { userMovedMap = false; updatePos(pos); map.setView([userPos.lat, userPos.lon], 14, { animate: true }); },
+          (err) => locationFailed(err),
+          { enableHighAccuracy: true, timeout: 10000 });
+      }
     });
 
     // Clear Cache and Hard Reload
@@ -1310,7 +1402,8 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name, species, depth_ft, notes,
-            lat: userPos.lat, lon: userPos.lon,
+            lat: userPos ? userPos.lat : map.getCenter().lat,
+            lon: userPos ? userPos.lon : map.getCenter().lng,
             water_type: 'Freshwater', structure: 'Drop-Off'
           })
         });

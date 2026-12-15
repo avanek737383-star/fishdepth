@@ -144,7 +144,11 @@ class FishRequestHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"status": "running", "service": "FishDepth Marine Chart", "port": PORT}).encode("utf-8"))
+            try:
+                version = (BASE_DIR / "VERSION").read_text().strip()
+            except Exception:
+                version = "unknown"
+            self.wfile.write(json.dumps({"status": "running", "service": "FishDepth Marine Chart", "port": PORT, "version": version}).encode("utf-8"))
             return
 
         if path == "/api/survey-sheets":
@@ -160,7 +164,13 @@ class FishRequestHandler(BaseHTTPRequestHandler):
             sheets = []
             for sheet in registry:
                 (sw_lat, sw_lon), (ne_lat, ne_lon) = sheet["bounds"]
-                if sw_lon <= e and ne_lon >= w and sw_lat <= n and ne_lat >= s_:
+                # Require a substantial overlap, not a corner touch: the
+                # Lower Crooked sheet used to sliver into Upper Crooked
+                # searches (and vice versa), stacking two surveys.
+                ow = min(ne_lon, e) - max(sw_lon, w)
+                oh = min(ne_lat, n) - max(sw_lat, s_)
+                sheet_area = (ne_lon - sw_lon) * (ne_lat - sw_lat)
+                if ow > 0 and oh > 0 and sheet_area > 0 and ow * oh >= 0.2 * sheet_area:
                     sheets.append(sheet)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

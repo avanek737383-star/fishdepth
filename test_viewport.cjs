@@ -1,7 +1,7 @@
 const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
 const elements=new Map();
 function element(id='') { return {id, value:'', textContent:'', innerText:'', hidden:false, children:[], listeners:{},style:{},
- addEventListener(event,cb){this.listeners[event]=cb;},replaceChildren(){this.children=[];},appendChild(c){this.children.push(c);},
+ addEventListener(event,cb){this.listeners[event]=cb;},blur(){},replaceChildren(){this.children=[];},appendChild(c){this.children.push(c);},
  get firstElementChild(){return this.children[0];},click(){return this.listeners.click?.();}}; }
 const document={getElementById(id){if(!elements.has(id))elements.set(id,element(id));return elements.get(id);},querySelectorAll(){return [];},addEventListener(){},createElement(){return element();}};
 function group(){return {layers:[],addLayer(l){this.layers.push(l);},clearLayers(){this.layers=[];},eachLayer(cb){this.layers.forEach(cb);}};}

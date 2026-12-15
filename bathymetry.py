@@ -4,11 +4,12 @@ import math
 import re
 import threading
 import time
+import os
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from water_boundaries import mask_features, inland_boundaries
-from shapely.geometry import Point
+from shapely.geometry import Point, shape as _shape
 try:
     import enc_store
 except Exception:  # ENC is an enhancement; the state-GIS path must never break
@@ -97,6 +98,24 @@ def query_all(url, params):
     return features
 
 
+def _survey_sheet_at(center):
+    """Registry DNR sheet covering this point, or None. Lakes with only a
+    paper survey (e.g. Upper Crooked Lake) are covered by that sheet, not
+    a coverage gap."""
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            'data', 'dnr', 'survey_sheets.json')
+        with open(path) as fh:
+            registry = json.load(fh)
+    except Exception:
+        return None
+    for sheet in registry:
+        (sw_lat, sw_lon), (ne_lat, ne_lon) = sheet['bounds']
+        if sw_lon <= center.x <= ne_lon and sw_lat <= center.y <= ne_lat:
+            return sheet
+    return None
+
+
 def focused_lake_coverage(bbox, features, complete):
     """Describe the lake at the viewport center, even when neighbors have lines.
 
@@ -112,15 +131,42 @@ def focused_lake_coverage(bbox, features, complete):
                  if props.get('TYPE') == 'lake' and geom.covers(center)]
         if not lakes:
             return None
-        _, props = min(lakes, key=lambda item: item[0].area)
+        lake_geom, props = min(lakes, key=lambda item: item[0].area)
         name = (props.get('NAME') or '').strip() or 'This lake'
         water_id = props.get('OBJECTID')
-        has_contours = any(f.get('properties', {}).get('waterbody_id') == water_id
-                           for f in features) if water_id is not None else False
+        # Credit ANY source whose lines physically lie inside this lake.
+        # The old waterbody_id-only test never credited NOAA ENC contours
+        # (they carry no state waterbody_id), so Muskegon Lake claimed a
+        # coverage gap over hundreds of charted ENC lines inside it.
+        # Require a real in-lake line length so a neighbor's line merely
+        # touching the shoreline does not clear a genuine gap.
+        has_contours = False
+        for f in features:
+            p = f.get('properties', {})
+            if p.get('DEPTH_FT') is not None and p['DEPTH_FT'] <= 0:
+                continue
+            if water_id is not None and p.get('waterbody_id') == water_id:
+                has_contours = True
+                break
+            try:
+                inside = _shape(f['geometry']).intersection(lake_geom)
+            except Exception:
+                continue
+            if inside.length > 0.0005:  # ~50 m of line inside the lake
+                has_contours = True
+                break
+        if has_contours:
+            return {'name': name, 'waterbody_id': water_id,
+                    'status': 'surveyed_in_view', 'message': ''}
+        sheet = _survey_sheet_at(center)
+        if sheet:
+            return {'name': name, 'waterbody_id': water_id,
+                    'status': 'survey_sheet',
+                    'message': (f"{name}: no digital contours exist for this lake; "
+                                f"the historical DNR survey sheet is shown instead.")}
         return {'name': name, 'waterbody_id': water_id,
-                'status': 'surveyed_in_view' if has_contours else 'coverage_gap',
-                'message': '' if has_contours else
-                f'Coverage gap — {name}: no surveyed depth contours in this view from the current source. Neighboring waters may still show contours.'}
+                'status': 'coverage_gap',
+                'message': f'Coverage gap — {name}: no surveyed depth contours in this view from the current source. Neighboring waters may still show contours.'}
     except Exception:
         return {'status': 'unknown', 'message': 'Lake coverage check unavailable. Pan or reload to retry.'}
 
@@ -169,7 +215,10 @@ def _contours_compute(bbox):
                 depth = p.get('DEPTH_FT', p.get('DEPTH'))
                 if depth is None and p.get('DEPTH_M') is not None:
                     depth = float(p['DEPTH_M']) * 3.28084
-                if depth is None or not feature.get('geometry'):
+                if depth is None or float(depth) <= 0 or not feature.get('geometry'):
+                    # 0 ft features are shoreline outlines, not depth
+                    # contours; drawing them duplicates the basemap shore
+                    # (they were the only "lines" on Upper Crooked Lake).
                     continue
                 p['DEPTH_FT'] = round(float(depth), 1)
                 p['water'] = name

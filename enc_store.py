@@ -214,6 +214,8 @@ def query_contours(bbox, band):
                         't.depth_ft, t.geom')
     features = []
     for r in rows:
+        if not r['depth_ft'] or r['depth_ft'] <= 0:
+            continue  # 0 ft DEPCNT is the charted shoreline, not a contour
         features.append({
             'type': 'Feature', 'id': f"enc-c-{r['id']}",
             'properties': {'DEPTH_FT': r['depth_ft'],
