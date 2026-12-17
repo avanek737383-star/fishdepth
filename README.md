@@ -12,6 +12,9 @@ his home NUC (Python stdlib HTTP service on 127.0.0.1:8098, Tailscale HTTPS
   shows a West Michigan fallback view with a plain message.
 - **Labels:** depth FT badges are budget-capped by zoom (few zoomed out,
   more zoomed in) with collision rejection.
+- **Heading:** explicit Enable-compass tap for iOS motion/orientation
+  permission (no fake 000° before a real fix); north-up / heading-up toggle
+  (heading-up rotates the chart so travel direction is up, arrow fixed).
 - **Version:** see `VERSION` (shown in the app header and `/api/health`).
 
 Run: `python3 server.py` (ENC store in `data/enc/`, rebuild with

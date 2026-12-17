@@ -11,6 +11,8 @@
   <!-- Leaflet CSS & JS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <!-- Vendored leaflet-rotate 0.2.8 (MIT) for heading-up map rotation -->
+  <script src="leaflet-rotate.js"></script>
 
   <style>
     :root {
@@ -68,6 +70,11 @@
       box-shadow: 0 4px 20px rgba(0,0,0,0.5);
     }
 
+    /* Inside the Service Launcher iframe, Awake/X float over the top-right:
+       clear them so RELOAD/CALIB are never underneath (Dec 17, 2026). */
+    body.embedded #top-hud { padding-top: calc(var(--safe-top) + 84px); }
+    #btn-enable-compass { display:none; width:100%; }
+    #btn-enable-compass.show { display:block; }
     .hud-row-primary { display: flex; align-items: center; justify-content: space-between; }
     .brand-title { font-weight: 800; font-size: 1.15rem; color: #ffffff; display: flex; align-items: center; gap: 6px; }
     .brand-badge {
@@ -380,7 +387,7 @@
     <div class="hud-row-primary">
       <div class="brand-title">
         <span>⚓ FishDepth</span>
-        <span class="brand-badge">v2.1.1</span>
+        <span class="brand-badge">v2.2.0</span>
       </div>
       <div class="hud-actions">
         <button id="btn-force-reload" class="hud-btn" title="Clear Cache & Hard Reload Page" style="background:rgba(239,68,68,0.15);border-color:#ef4444;color:#fca5a5;">
@@ -400,6 +407,7 @@
       <button class="hud-btn" type="submit">SEARCH</button>
     </form>
     <div id="search-results" aria-live="polite" hidden></div>
+    <button id="btn-enable-compass" class="hud-btn" type="button">🧭 Enable compass (motion &amp; orientation)</button>
     <p id="location-status" role="status" aria-live="polite">📍 Locating you… the map will center on your position.</p>
     <!-- TELEMETRY -->
     <div class="telemetry-row">
@@ -462,6 +470,7 @@
         </div>
       </div>
       <button id="btn-compass-flip" class="btn-compass-flip" title="Flip if North is South">🔃 Flip 180°</button>
+      <button id="btn-map-mode" class="btn-compass-flip" title="Toggle north-up / heading-up">🧭 North-up</button>
     </div>
   </main>
 
@@ -582,7 +591,10 @@
     let activeContourLines = [];
     let contourLabelsZooming = false;
 
-    let rawHeading = 0, compassTrim = 0;
+    let rawHeading = null, compassTrim = 0; // null = no real heading yet, never fake 000
+    let mapMode = 'north'; try { mapMode = localStorage.getItem('fishdepth-map-mode') || 'north'; } catch (e) {} // 'north' | 'heading'
+    let currentBearing = 0;
+    if (window.self !== window.top) document.body.classList.add('embedded');
     let currentCompassHeading = 0, currentVesselHeading = 0;
     let contourDebounceTimer = null;
     let contourRequest = 0;
@@ -631,33 +643,63 @@
       compassTrim = (compassTrim + 180) % 360;
     });
 
-    // Orientation
+    // Orientation: iOS requires requestPermission from a real tap, and the
+    // old one-time touchstart listener failed silently inside the launcher
+    // iframe (heading stuck at fake 000, Andrew Dec 17, 2026). Explicit
+    // button, retryable, honest status.
+    let orientationListening = false;
+    function startOrientationListeners() {
+      if (orientationListening) return;
+      orientationListening = true;
+      window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+      window.addEventListener('deviceorientation', handleOrientation, true);
+    }
+    async function enableCompass() {
+      const btn = document.getElementById('btn-enable-compass');
+      try {
+        let granted = true;
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          granted = (await DeviceOrientationEvent.requestPermission()) === 'granted';
+        }
+        if (granted && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+          await DeviceMotionEvent.requestPermission().catch(() => {});
+        }
+        if (granted) {
+          startOrientationListeners();
+          if (btn) btn.classList.remove('show');
+          setLocationStatus('🧭 Compass on — heading is live.');
+          setTimeout(() => setLocationStatus(''), 3000);
+        } else if (btn) {
+          btn.textContent = '🧭 Compass denied — tap to retry';
+          btn.classList.add('show');
+        }
+      } catch (e) {
+        if (btn) { btn.textContent = '🧭 Compass failed — tap to retry'; btn.classList.add('show'); }
+      }
+    }
     function setupOrientation() {
+      const btn = document.getElementById('btn-enable-compass');
+      if (btn) btn.addEventListener('click', enableCompass);
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        window.addEventListener('touchstart', async () => {
-          try {
-            const resp = await DeviceOrientationEvent.requestPermission();
-            if (resp === 'granted') window.addEventListener('deviceorientation', handleOrientation, true);
-          } catch (e) {}
-        }, { once: true });
+        if (btn) btn.classList.add('show'); // wait for Andrew's tap; iOS demands it
       } else {
-        window.addEventListener('deviceorientationabsolute', handleOrientation, true);
-        window.addEventListener('deviceorientation', handleOrientation, true);
+        startOrientationListeners();
       }
     }
 
     function handleOrientation(e) {
-      let compass = 0;
+      let compass = null;
       if (e.webkitCompassHeading !== undefined && e.webkitCompassHeading !== null) compass = e.webkitCompassHeading;
-      else if (e.alpha !== null) compass = (360 - e.alpha) % 360;
-      rawHeading = Math.round(compass);
+      else if (e.alpha !== null && e.alpha !== undefined) compass = (360 - e.alpha) % 360;
+      if (compass !== null && isFinite(compass)) rawHeading = Math.round(compass);
     }
 
     function shortestDelta(target, current) { return ((target - current) % 360 + 540) % 360 - 180; }
 
     function runAnimationLoop() {
-      const calibratedHeading = (rawHeading + compassTrim) % 360;
-      document.getElementById('telem-hdg').innerText = `${calibratedHeading.toString().padStart(3, '0')}°`;
+      const calibratedHeading = rawHeading === null ? null : (rawHeading + compassTrim) % 360;
+      document.getElementById('telem-hdg').innerText = calibratedHeading === null ? '---°' : `${calibratedHeading.toString().padStart(3, '0')}°`;
+      if (calibratedHeading === null) { requestAnimationFrame(runAnimationLoop); return; }
 
       const compDelta = shortestDelta(calibratedHeading, currentCompassHeading);
       currentCompassHeading += compDelta * 0.18;
@@ -667,14 +709,22 @@
       const vesDelta = shortestDelta(calibratedHeading, currentVesselHeading);
       currentVesselHeading += vesDelta * 0.18;
       const vesselSvg = document.getElementById('vessel-rotator-svg');
-      if (vesselSvg) vesselSvg.style.transform = `rotate(${currentVesselHeading}deg)`;
+      // Heading-up: map rotates so direction of travel is up, arrow fixed up.
+      // North-up: map fixed, arrow points at the bearing.
+      const arrowDeg = mapMode === 'heading' ? 0 : currentVesselHeading;
+      if (vesselSvg) vesselSvg.style.transform = `rotate(${arrowDeg}deg)`;
+      if (map && typeof map.setBearing === 'function') {
+        const targetBearing = mapMode === 'heading' ? -currentVesselHeading : 0;
+        const bDelta = shortestDelta(targetBearing, currentBearing);
+        if (Math.abs(bDelta) > 0.05) { currentBearing += bDelta * 0.18; map.setBearing(currentBearing); }
+      }
 
       requestAnimationFrame(runAnimationLoop);
     }
 
     // Leaflet Map Initialization
     function initMap() {
-      map = L.map('map', { zoomControl: false, attributionControl: false }).setView([FALLBACK_VIEW.lat, FALLBACK_VIEW.lon], FALLBACK_VIEW.zoom);
+      map = L.map('map', { zoomControl: false, attributionControl: false, rotate: true, touchRotate: false, rotateControl: false, bearing: 0, zoomSnap: 0, zoomDelta: 0.5, wheelPxPerZoomLevel: 120 }).setView([FALLBACK_VIEW.lat, FALLBACK_VIEW.lon], FALLBACK_VIEW.zoom);
       L.control.scale({ imperial: true, metric: false, position: 'bottomleft', maxWidth: 140 }).addTo(map);
 
       // Base layers
@@ -736,7 +786,7 @@
         }, 600);
       });
 
-      map.on('zoomstart', () => { contourLabelsZooming = true; labelsLayerGroup.clearLayers(); });
+      map.on('zoomstart', () => { contourLabelsZooming = true; }); // keep labels; clearing popped them out on every pinch
       map.on('zoomend', () => {
         contourLabelsZooming = false;
         updateSlidingLabels();
@@ -850,18 +900,22 @@
     let surveySheetsEnabled = true;
     async function loadSurveySheets() {
       if (!map || !sheetLayerGroup) return;
-      sheetLayerGroup.clearLayers();
       const note = document.getElementById('sheet-note');
-      if (!surveySheetsEnabled) { if (note) note.hidden = true; return; }
+      if (!surveySheetsEnabled) { sheetLayerGroup.clearLayers(); if (note) note.hidden = true; return; }
       const b = map.getBounds();
       const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].join(',');
       try {
         const res = await fetch(`/api/survey-sheets?bbox=${bbox}`);
         const data = await res.json();
         const sheets = data.sheets || [];
+        // Atomic swap: old sheet stays until the new set is ready, so
+        // zoom/pan release never pops contours out then back in.
+        const nextSheets = L.layerGroup();
         sheets.forEach(sheet => {
-          L.imageOverlay(sheet.image, sheet.bounds, { opacity: 0.9, interactive: false }).addTo(sheetLayerGroup);
+          L.imageOverlay(sheet.image, sheet.bounds, { opacity: 0.9, interactive: false }).addTo(nextSheets);
         });
+        sheetLayerGroup.clearLayers();
+        nextSheets.eachLayer(layer => sheetLayerGroup.addLayer(layer));
         if (note) {
           if (sheets.length) {
             note.hidden = false;
@@ -1222,6 +1276,7 @@
         if (!map.hasLayer(vesselMarker)) vesselMarker.addTo(map);
         vesselMarker.setOpacity(1);
       }
+      if (!firstFix && mapMode === 'heading' && map && !userMovedMap) map.panTo([userPos.lat, userPos.lon], { animate: false });
       if (firstFix) {
         setLocationStatus('');
         if (map && !userMovedMap) map.setView([userPos.lat, userPos.lon], 14);
@@ -1347,10 +1402,23 @@
     const reloadBtn = document.getElementById('btn-force-reload');
     if (reloadBtn) reloadBtn.addEventListener('click', forceClearCacheAndReload);
 
+    // North-up / heading-up toggle (FishBrain never offered heading-up)
+    const mapModeBtn = document.getElementById('btn-map-mode');
+    function paintMapMode() { if (mapModeBtn) mapModeBtn.textContent = mapMode === 'heading' ? '⬆️ Heading-up' : '🧭 North-up'; }
+    paintMapMode();
+    if (mapModeBtn) mapModeBtn.addEventListener('click', () => {
+      mapMode = mapMode === 'heading' ? 'north' : 'heading';
+      try { localStorage.setItem('fishdepth-map-mode', mapMode); } catch (e) {}
+      paintMapMode();
+      if (mapMode === 'heading' && rawHeading === null) enableCompass();
+      if (mapMode === 'heading' && userPos && map) map.setView([userPos.lat, userPos.lon], map.getZoom());
+    });
+
     // Compass Calibration
     const quickCalibBtn = document.getElementById('btn-quick-recalib');
     if (quickCalibBtn) {
       quickCalibBtn.addEventListener('click', () => {
+        if (rawHeading === null) { enableCompass(); return; }
         compassTrim = 0;
         alert('Compass Calibrated to Device Heading: ' + Math.round(rawHeading) + '°');
       });

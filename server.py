@@ -170,7 +170,13 @@ class FishRequestHandler(BaseHTTPRequestHandler):
                 ow = min(ne_lon, e) - max(sw_lon, w)
                 oh = min(ne_lat, n) - max(sw_lat, s_)
                 sheet_area = (ne_lon - sw_lon) * (ne_lat - sw_lat)
-                if ow > 0 and oh > 0 and sheet_area > 0 and ow * oh >= 0.2 * sheet_area:
+                view_area = max(0.0, e - w) * max(0.0, n - s_)
+                # 20% of the SMALLER area: zoomed-in viewports sit fully
+                # inside the sheet but cover <20% of it, and the old
+                # sheet-area test dropped the sheet (blank + false
+                # coverage gap on Upper Crooked, Dec 17 2026), while a
+                # corner sliver zoomed out still fails both tests.
+                if ow > 0 and oh > 0 and sheet_area > 0 and view_area > 0 and ow * oh >= 0.2 * min(sheet_area, view_area):
                     sheets.append(sheet)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -189,6 +195,16 @@ class FishRequestHandler(BaseHTTPRequestHandler):
             if name in allowed and file_path.exists():
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
+                self.end_headers()
+                with open(file_path, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+
+        if path == "/leaflet-rotate.js":
+            file_path = STATIC_DIR / "leaflet-rotate.js"
+            if file_path.exists():
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
                 self.end_headers()
                 with open(file_path, "rb") as f:
                     self.wfile.write(f.read())

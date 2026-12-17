@@ -13,4 +13,11 @@ assert(html.includes("map.setView([userPos.lat, userPos.lon], 14)"),"first fix c
 // Version badge matches VERSION file
 const version=fs.readFileSync(__dirname+"/VERSION","utf8").trim();
 assert(html.includes("v"+version),"UI version badge matches VERSION "+version);
+assert(html.includes("body.embedded #top-hud"),"embedded Awake/X padding");
+assert(html.includes("btn-enable-compass")&&html.includes("enableCompass"),"explicit compass permission tap");
+assert(!html.includes("addEventListener('touchstart')"),"no one-time touchstart permission trap");
+assert(html.includes("rawHeading = null")&&html.includes("---°"),"no fake 000 heading");
+assert(html.includes("btn-map-mode")&&html.includes("setBearing")&&html.includes("leaflet-rotate.js"),"heading-up mode");
+assert(html.includes("zoomSnap: 0"),"smooth pinch zoom, no snap pop");
+assert(html.includes("nextSheets"),"atomic survey sheet swap");
 console.log("PASS: iOS 16px inputs, unlocked viewport, geolocation-first default, version badge "+version);
